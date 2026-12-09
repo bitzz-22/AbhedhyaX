@@ -1,0 +1,5 @@
+node_modules/
+storage/auth.sqlite
+storage/auth.sqlite-shm
+storage/auth.sqlite-wal
+storage/wallet.key

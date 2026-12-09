@@ -1,0 +1,11 @@
+{
+  "name": "abhedyax-local-blockchain",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "ganache --server.host 127.0.0.1 --server.port 8545 --chain.chainId 31337 --miner.defaultGasPrice 1000000000 --wallet.deterministic --database.dbPath ./chain-data"
+  },
+  "dependencies": {
+    "ganache": "^7.9.2"
+  }
+}

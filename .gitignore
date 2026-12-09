@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+*.local
+
+# Persistent local runtime state (the blockchain code and contracts remain tracked)
+blockchain/chain-data/
+backend/storage/auth.sqlite
+backend/storage/auth.sqlite-shm
+backend/storage/auth.sqlite-wal
+backend/storage/wallet.key
+backend/storage/audit_logs.json
+backend/storage/ipfs/
+
+# Hardhat/Ganache generated artifacts and caches
+contracts/cache/
+contracts/artifacts/
+contracts/typechain-types/
+
+# Logs and OS/editor files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
