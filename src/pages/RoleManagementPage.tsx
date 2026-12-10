@@ -25,6 +25,7 @@ export const RoleManagementPage: React.FC = () => {
 
   // Form states
   const [targetAccount, setTargetAccount] = useState('');
+  const [targetDid, setTargetDid] = useState('');
   const [selectedRole, setSelectedRole] = useState<Role>('USER');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -41,7 +42,7 @@ export const RoleManagementPage: React.FC = () => {
       const wallets = new Set(data.map((item) => item.wallet.toLowerCase()));
       const accountRows = accounts.filter((user) => !user.wallet_address || !wallets.has(user.wallet_address.toLowerCase())).map((user) => ({
         did: user.identity_status === 'ACTIVE' && user.wallet_address ? `did:abhedyax:${user.wallet_address.toLowerCase()}` : 'DID pending administrator provisioning',
-        wallet: user.wallet_address || '', fullName: user.display_name, department: 'Pending identity provisioning', offchainHash: 'Not available', role: user.role,
+        wallet: user.wallet_address || '', fullName: user.display_name, department: 'Pending identity provisioning', offchainHash: user.integrity_hash || 'Integrity hash pending', role: user.role,
         isVerified: false, isActive: user.identity_status === 'ACTIVE', registeredAt: Date.parse(user.created_at), updatedAt: Date.parse(user.created_at), accountUsername: user.username, identityStatus: user.identity_status,
       } as any));
       setIdentities([...data, ...accountRows]);
@@ -63,35 +64,50 @@ export const RoleManagementPage: React.FC = () => {
       return;
     }
 
-    if (!ethers.isAddress(targetAccount)) {
-      setErrorMsg('Invalid wallet address.');
+    const selectedIdentity = identities.find((item) => item.did.toLowerCase() === targetDid.trim().toLowerCase() && ethers.isAddress(item.wallet));
+    if (!selectedIdentity) {
+      setErrorMsg('Enter the DID of an active registered identity.');
       return;
     }
+    const resolvedAccount = selectedIdentity.wallet;
 
     try {
       setIsSubmitting(true);
       setErrorMsg(null);
       setSuccessMsg(null);
 
-      const previousIdentity = identities.find((item) => item.wallet.toLowerCase() === targetAccount.toLowerCase()) || await contractService.getIdentity(targetAccount, provider || undefined);
+      let previousIdentity = identities.find((item) => item.wallet.toLowerCase() === resolvedAccount.toLowerCase());
+      if (!previousIdentity) {
+        try { previousIdentity = await contractService.getIdentity(resolvedAccount, provider || undefined); } catch { previousIdentity = null; }
+      }
       const previousRole = previousIdentity?.role || 'UNASSIGNED';
       const accountName = previousIdentity?.fullName || 'Unregistered wallet';
-      const { txHash } = await contractService.assignRole(selectedRole, targetAccount, signer);
-      await contractService.setIdentityRole(targetAccount, selectedRole, signer);
+      let txHash: string;
+      if (previousIdentity && previousIdentity.did !== 'DID pending administrator provisioning') {
+        const result = await contractService.assignRole(selectedRole, resolvedAccount, signer);
+        await contractService.setIdentityRole(resolvedAccount, selectedRole, signer);
+        txHash = result.txHash;
+      } else if (previousIdentity?.fullName && previousIdentity.wallet) {
+        const result = await contractService.registerIdentity(resolvedAccount, previousIdentity.fullName, previousIdentity.department || 'General organization', previousIdentity.offchainHash || 'Integrity hash pending', selectedRole, signer);
+        txHash = result.txHash;
+      } else {
+        throw new Error('This wallet has no registered identity. Create its DID before assigning a role.');
+      }
 
       await api.logAudit({
         category: 'ACCESS',
         action: 'ROLE_ASSIGNED',
         operator: account || '',
-        subject: targetAccount,
+        subject: resolvedAccount,
         resourceId: `ROLE_${selectedRole}`,
-        details: `Role change for ${accountName}: ${previousRole} → ${selectedRole}. Wallet ${targetAccount}. The administrator ${account || 'unknown operator'} updated the on-chain access role and synchronized the DID identity record.`,
+        details: `Role change for ${accountName}: ${previousRole} → ${selectedRole}. DID ${targetDid}. The administrator ${account || 'unknown operator'} updated the identity record.`,
         txHash,
         success: true,
       });
 
       setSuccessMsg(`Role ${selectedRole} successfully assigned on-chain! Tx: ${txHash.substring(0, 10)}...`);
       setTargetAccount('');
+      setTargetDid('');
       await loadData();
       await refreshState();
     } catch (err: any) {
@@ -250,31 +266,17 @@ export const RoleManagementPage: React.FC = () => {
           <form onSubmit={handleAssignRole} className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <div className="md:col-span-2">
               <label className="block font-semibold text-slate-700 mb-1">
-                Target Wallet Address *
+                Target User DID *
               </label>
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="0x..."
-                  value={targetAccount}
-                  onChange={(e) => setTargetAccount(e.target.value)}
+                  placeholder="did:abhedyax:0x..."
+                  value={targetDid}
+                  onChange={(e) => setTargetDid(e.target.value)}
                   required
                   className="abhedya-input font-mono flex-1"
                 />
-                {identities.length > 0 && (
-                  <select
-                    onChange={(e) => setTargetAccount(e.target.value)}
-                    className="abhedya-input max-w-[180px]"
-                    defaultValue=""
-                  >
-                    <option value="" disabled>Select registered...</option>
-                    {identities.map((id) => (
-                      <option key={id.wallet} value={id.wallet}>
-                        {id.fullName} ({id.role})
-                      </option>
-                    ))}
-                  </select>
-                )}
               </div>
             </div>
 

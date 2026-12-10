@@ -7,7 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { ethers } from 'ethers';
-import { deleteSession, getSession, listPendingUsers, listUsers, login as loginUser, provisionUserIdentity, provisionFromEnvironment, registerUser } from './authStore.js';
+import { deleteSession, getSession, listPendingUsers, listUsers, login as loginUser, provisionUserIdentity, saveIdentityBlockchainData, provisionFromEnvironment, registerUser } from './authStore.js';
 import { relayUserAudit } from './relay.js';
 
 dotenv.config();
@@ -193,12 +193,24 @@ app.get('/api/admin/users', (req, res) => {
   return res.json({ users: listUsers() });
 });
 
-app.post('/api/admin/provision-user', (req, res) => {
+app.post('/api/admin/provision-user', async (req, res) => {
   try {
     const session = getSession(req.headers.authorization?.replace(/^Bearer\s+/i, ''));
     if (!session || session.role !== 'ADMIN') return res.status(403).json({ error: 'Administrator access required' });
     const result = provisionUserIdentity(req.body?.username, req.body?.walletAddress || null);
-    return res.status(201).json({ success: true, account: result });
+    const integrityHash = crypto.createHash('sha256').update(JSON.stringify({ username: result.username, email: result.email, displayName: result.displayName, walletAddress: result.walletAddress, role: result.role })).digest('hex');
+    const deploymentPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'contracts', 'deployed-contracts.json');
+    const deployment = JSON.parse(fs.readFileSync(deploymentPath, 'utf8'));
+    const rpc = new ethers.JsonRpcProvider(process.env.LOCAL_RPC_URL || process.env.AMOY_RPC_URL || 'http://127.0.0.1:8545');
+    const adminKey = process.env.IDENTITY_ADMIN_PRIVATE_KEY || process.env.PRIVATE_KEY;
+    if (!adminKey) throw new Error('IDENTITY_ADMIN_PRIVATE_KEY or PRIVATE_KEY is required to register a DID on-chain');
+    const adminWallet = new ethers.Wallet(adminKey, rpc);
+    const registry = new ethers.Contract(deployment.contracts.IdentityRegistry, ['function registerIdentity(address,string,string,string,bytes32)'], adminWallet);
+    const roleHash = ethers.keccak256(ethers.toUtf8Bytes(`${result.role}_ROLE`));
+    const tx = await registry.registerIdentity(result.walletAddress, result.displayName, 'AbhedyaX Security Systems', integrityHash, roleHash);
+    const receipt = await tx.wait();
+    saveIdentityBlockchainData(result.username, integrityHash, receipt.hash);
+    return res.status(201).json({ success: true, account: { ...result, integrityHash, didTxHash: receipt.hash }, email: result.email, emailSent: false });
   } catch (error) {
     return res.status(400).json({ error: error.message || 'Identity provisioning failed' });
   }

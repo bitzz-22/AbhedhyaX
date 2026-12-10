@@ -8,7 +8,7 @@ import "./IdentityRegistry.sol";
 /**
  * @title AssetNFT
  * @notice ERC-721 based Verifiable Digital Record for Physical & Digital Assets
- * @dev Organization: Bharat Electronics Limited (SIH26125)
+ * @dev General-purpose organization asset registry.
  * Represents verifiable custody, technical provenance, and IPFS metadata links.
  * Explicit disclaimer: This NFT serves as a verifiable cryptographic audit trail and custody tracking record.
  */
@@ -84,6 +84,8 @@ contract AssetNFT is ERC721URIStorage {
         address indexed operator,
         uint256 timestamp
     );
+
+    event AssetMetadataUpdated(uint256 indexed tokenId, string assetName, string assetType, string metadataCID, address indexed operator, uint256 timestamp);
 
     modifier onlyAdmin() {
         require(accessControl.hasRole(accessControl.ADMIN_ROLE(), msg.sender), "AssetNFT: Caller is not ADMIN");
@@ -218,6 +220,28 @@ contract AssetNFT is ERC721URIStorage {
         _assets[tokenId].lastUpdated = block.timestamp;
 
         emit AssetStatusUpdated(tokenId, prev, newStatus, msg.sender, block.timestamp);
+    }
+
+    /** @notice Update the descriptive metadata of an existing asset. */
+    function updateAssetMetadata(
+        uint256 tokenId,
+        string calldata assetName,
+        string calldata assetType,
+        string calldata description,
+        string calldata metadataCID,
+        string calldata classificationLevel
+    ) external onlyAdmin {
+        require(_ownerOf(tokenId) != address(0), "Asset does not exist");
+        require(bytes(assetName).length > 0, "Asset name required");
+        require(bytes(metadataCID).length > 0, "Metadata CID required");
+        _assets[tokenId].assetName = assetName;
+        _assets[tokenId].assetType = assetType;
+        _assets[tokenId].description = description;
+        _assets[tokenId].metadataCID = metadataCID;
+        _assets[tokenId].classificationLevel = classificationLevel;
+        _assets[tokenId].lastUpdated = block.timestamp;
+        _setTokenURI(tokenId, string(abi.encodePacked("ipfs://", metadataCID)));
+        emit AssetMetadataUpdated(tokenId, assetName, assetType, metadataCID, msg.sender, block.timestamp);
     }
 
     /**

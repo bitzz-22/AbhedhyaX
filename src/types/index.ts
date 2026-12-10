@@ -1,20 +1,19 @@
 export type Role = 'ADMIN' | 'AUDITOR' | 'USER' | 'UNASSIGNED';
 
 export type AssetType = 
-  | 'TACTICAL_HARDWARE'
-  | 'CRYPTO_KEYPAIR'
-  | 'DEFENCE_DOCUMENT'
-  | 'COMMUNICATION_CODE'
-  | 'SURVEILLANCE_SYSTEM'
-  | 'RADAR_SYSTEM'
-  | 'DRONE_FIRMWARE';
+  | 'EQUIPMENT'
+  | 'SOFTWARE'
+  | 'DOCUMENT'
+  | 'LICENSE'
+  | 'INVENTORY'
+  | 'PROPERTY'
+  | 'OTHER';
 
 export type ClassificationLevel = 
-  | 'UNCLASSIFIED'
-  | 'RESTRICTED'
+  | 'PUBLIC'
+  | 'INTERNAL'
   | 'CONFIDENTIAL'
-  | 'SECRET'
-  | 'TOP_SECRET';
+  | 'RESTRICTED';
 
 export type AssetStatus = 
   | 'CREATED'

@@ -77,7 +77,9 @@ export const VerificationPage: React.FC = () => {
 
   // --- 1. Identity Verification ---
   const handleVerifyIdentity = async (customWallet?: string) => {
-    const ownWallet = account || identity?.wallet || '';
+    let sessionWallet = '';
+    try { sessionWallet = JSON.parse(window.localStorage.getItem('abhedyax.sessionData') || '{}').walletAddress || ''; } catch {}
+    const ownWallet = role === 'USER' ? sessionWallet : account || identity?.wallet || sessionWallet;
     const target = role === 'USER' ? ownWallet : (customWallet || walletInput);
     if (!provider || !target) return;
 
@@ -139,7 +141,10 @@ export const VerificationPage: React.FC = () => {
 
       const asset = await contractService.getAsset(tokenId, provider);
       if (asset) {
-        if (role === 'USER' && asset.custodian.toLowerCase() !== (account || identity?.wallet || '').toLowerCase()) {
+        let sessionWallet = '';
+        try { sessionWallet = JSON.parse(window.localStorage.getItem('abhedyax.sessionData') || '{}').walletAddress || ''; } catch {}
+        const ownWallet = role === 'USER' ? sessionWallet : account || identity?.wallet || sessionWallet;
+        if (role === 'USER' && asset.custodian.toLowerCase() !== ownWallet.toLowerCase()) {
           throw new Error('Users may verify only assets assigned to their own custody.');
         }
         let ipfsData = null;

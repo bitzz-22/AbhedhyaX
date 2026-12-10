@@ -44,12 +44,13 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
   // Mint / Create Asset Modal State
   const [showMintModal, setShowMintModal] = useState(false);
   const [mintName, setMintName] = useState('');
-  const [mintType, setMintType] = useState<AssetType>('TACTICAL_HARDWARE');
-  const [mintClassification, setMintClassification] = useState<ClassificationLevel>('SECRET');
+  const [mintType, setMintType] = useState<AssetType>('EQUIPMENT');
+  const [mintClassification, setMintClassification] = useState<ClassificationLevel>('INTERNAL');
   const [mintDescription, setMintDescription] = useState('');
-  const [mintSerial, setMintSerial] = useState('AbhedyaX-HW-2026-');
+  const [mintSerial, setMintSerial] = useState('');
   const [mintCustodian, setMintCustodian] = useState('');
-  const [mintSpecs, setMintSpecs] = useState('Frequency: 8.5-10.5 GHz\nEncryption: 256-bit AES Cryptographic Core\nInterface: MIL-STD-1553B');
+  const [mintCustodianDid, setMintCustodianDid] = useState('');
+  const [mintSpecs, setMintSpecs] = useState('');
   const [isMinting, setIsMinting] = useState(false);
   const [mintStep, setMintStep] = useState<number>(0);
   const [mintError, setMintError] = useState<string | null>(null);
@@ -57,6 +58,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
   // Allocation / Transfer Modal State
   const [selectedAssetForAlloc, setSelectedAssetForAlloc] = useState<Asset | null>(null);
   const [newCustodian, setNewCustodian] = useState('');
+  const [newCustodianDid, setNewCustodianDid] = useState('');
   const [allocRemarks, setAllocRemarks] = useState('');
   const [isAllocating, setIsAllocating] = useState(false);
 
@@ -88,7 +90,14 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
       } as any));
       // Users may review only assets assigned to their own identity. Admins retain
       // the complete inventory view used for custody management.
-      const ownWallet = (account || identity?.wallet || '').toLowerCase();
+      const sessionWallet = window.localStorage.getItem('abhedyax.sessionData');
+      let sessionWalletAddress = '';
+      try { sessionWalletAddress = JSON.parse(sessionWallet || '{}').walletAddress || ''; } catch {}
+      // User inventory is scoped to the logged-in account, never the wallet
+      // currently selected in MetaMask (which may be the admin wallet).
+      const ownWallet = (effectiveRole === 'USER'
+        ? sessionWalletAddress
+        : account || identity?.wallet || sessionWalletAddress).toLowerCase();
       // Never fall through to the unrestricted inventory for an unassigned user.
       // Dashboard role comes from the authenticated session, not MetaMask state.
       if (effectiveRole === 'USER') {
@@ -99,9 +108,6 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
         setAssets([]);
       }
       setIdentities([...allIdentities, ...accountRows]);
-      if (allIdentities.length > 0 && !mintCustodian) {
-        setMintCustodian(allIdentities[0].wallet);
-      }
     } catch (err) {
       console.warn('Failed to load digital assets:', err);
     } finally {
@@ -127,15 +133,17 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
       return;
     }
 
-    if (role !== 'ADMIN') {
+    if (effectiveRole !== 'ADMIN') {
       setMintError('Access Denied: Only ADMIN or ADMIN role can mint digital assets.');
       return;
     }
 
-    if (!ethers.isAddress(mintCustodian)) {
-      setMintError('Invalid custodian Ethereum wallet address.');
+    const selectedIdentity = identities.find((item) => item.did.toLowerCase() === mintCustodianDid.trim().toLowerCase() && ethers.isAddress(item.wallet));
+    if (!selectedIdentity) {
+      setMintError('Enter the DID of an active registered identity.');
       return;
     }
+    const mintWallet = selectedIdentity.wallet;
 
     try {
       setIsMinting(true);
@@ -148,11 +156,11 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
         assetType: mintType,
         classificationLevel: mintClassification,
         description: mintDescription,
-        serialNumber: mintSerial,
+        serialNumber: mintSerial || `ASSET-${Date.now()}`,
         specifications: mintSpecs,
-        manufacturer: 'AbhedyaX Security Systems (AbhedyaX)',
+        manufacturer: 'Organization inventory',
         mintedBy: account,
-        initialCustodian: mintCustodian,
+        initialCustodian: mintWallet,
         createdAt: new Date().toISOString(),
       };
 
@@ -167,7 +175,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
         mintDescription,
         metadataCID,
         mintClassification,
-        mintCustodian,
+        mintWallet,
         signer
       );
 
@@ -177,7 +185,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
         category: 'ASSET',
         action: 'ASSET_MINTED',
         operator: account || '',
-        subject: mintCustodian,
+        subject: mintWallet,
         resourceId: `ASSET_${tokenId}`,
         details: `Minted ERC-721 asset #${tokenId} (${mintName}, ${mintType}, ${mintClassification}) with IPFS CID: ${metadataCID}`,
         txHash,
@@ -202,22 +210,24 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
     e.preventDefault();
     if (!signer || !selectedAssetForAlloc) return;
 
-    if (role !== 'ADMIN') {
+    if (effectiveRole !== 'ADMIN') {
       alert('Only ADMIN can allocate asset custody.');
       return;
     }
 
-    if (!ethers.isAddress(newCustodian)) {
-      alert('Invalid recipient wallet address');
+    const selectedIdentity = identities.find((item) => item.did.toLowerCase() === newCustodianDid.trim().toLowerCase() && ethers.isAddress(item.wallet));
+    if (!selectedIdentity) {
+      alert('Enter the DID of an active registered identity.');
       return;
     }
+    const newWallet = selectedIdentity.wallet;
 
     try {
       setIsAllocating(true);
       const { txHash } = await contractService.allocateAsset(
         selectedAssetForAlloc.tokenId,
-        newCustodian,
-        allocRemarks || 'Transferred custody to authorized defence personnel',
+        newWallet,
+        allocRemarks || 'Transferred asset ownership to the new assignee',
         signer
       );
 
@@ -225,9 +235,9 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
         category: 'ASSET',
         action: 'ASSET_ALLOCATED',
         operator: account || '',
-        subject: newCustodian,
+        subject: newWallet,
         resourceId: `ASSET_${selectedAssetForAlloc.tokenId}`,
-        details: `Reassigned custody of #${selectedAssetForAlloc.tokenId} (${selectedAssetForAlloc.assetName}) to ${newCustodian}. Remarks: ${allocRemarks}`,
+        details: `Reassigned asset #${selectedAssetForAlloc.tokenId} (${selectedAssetForAlloc.assetName}) to DID ${newCustodianDid}. Remarks: ${allocRemarks}`,
         txHash,
         success: true,
       });
@@ -314,16 +324,16 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
         <div>
           <div className="flex items-center space-x-2">
             <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              Digital Assets / NFT Management
+            Asset Management
             </h2>
           </div>
           <p className="text-xs text-slate-500 mt-1 max-w-3xl">
-            Cryptographic custody, provenance tracking, and immutable lifecycle records for AbhedyaX Security Systems digital assets. Anchored to IPFS dossiers and polygon blockchain tokens.
+            Create, assign, verify, and audit physical or digital assets with a clear ownership history. Asset records are backed by IPFS metadata and blockchain transactions.
           </p>
         </div>
 
         <div className="flex items-center space-x-2">
-          {role === 'ADMIN' && (
+          {effectiveRole === 'ADMIN' && (
             <button
               onClick={() => {
                 setShowMintModal(true);
@@ -332,7 +342,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
               className="abhedya-btn-primary flex items-center space-x-1.5"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>+ Ingest / Mint Asset</span>
+              <span>+ Create Asset</span>
             </button>
           )}
 
@@ -348,7 +358,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
       </div>
 
       {/* Asset Lifecycle Visual Banner */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs">
+     {/* <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs">
         <div className="text-xs font-bold text-slate-700 uppercase tracking-wide mb-2.5 flex items-center justify-between">
           <span className="flex items-center gap-1.5">
             <Layers className="w-4 h-4 text-[#004B87]" />
@@ -369,13 +379,13 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
         </div>
       </div>
 
-      {/* Legal & Physical Asset Ownership Clarification Notice */}
+      {/* Legal & Physical Asset Ownership Clarification Notice *}
       <div className="bg-amber-50/80 border border-amber-200 rounded-lg p-3.5 flex items-start space-x-3 text-xs text-amber-900 shadow-2xs">
         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong>Physical Asset Verification Note:</strong> AbhedyaX ERC-721 token issuance establishes cryptographic custody, provenance tracking, and immutable lifecycle history on-chain. Physical custody handover and legal asset disposition remain governed in accordance with AbhedyaX Security Systems enterprise SOPs.
+          <strong>Asset record note:</strong> The blockchain record proves the asset history and assigned owner. Physical handover, legal ownership, and retirement should still follow your organization’s normal procedures.
         </p>
-      </div>
+      </div>*/}
 
       {/* Filter and Search Bar */}
       <div className="bg-white border border-slate-200 rounded-lg p-3.5 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -398,13 +408,13 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
             className="text-xs bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 font-medium w-full sm:w-auto focus:outline-none focus:ring-1 focus:ring-blue-600"
           >
             <option value="ALL">All Asset Types</option>
-            <option value="TACTICAL_HARDWARE">Tactical Hardware</option>
-            <option value="CRYPTO_KEYPAIR">Crypto Keypair</option>
-            <option value="DEFENCE_DOCUMENT">Defence Document</option>
-            <option value="COMMUNICATION_CODE">Communication Code</option>
-            <option value="SURVEILLANCE_SYSTEM">Surveillance System</option>
-            <option value="RADAR_SYSTEM">Radar System</option>
-            <option value="DRONE_FIRMWARE">Drone Firmware</option>
+            <option value="EQUIPMENT">Equipment</option>
+            <option value="SOFTWARE">Software</option>
+            <option value="DOCUMENT">Document</option>
+            <option value="LICENSE">License</option>
+            <option value="INVENTORY">Inventory</option>
+            <option value="PROPERTY">Property</option>
+            <option value="OTHER">Other</option>
           </select>
         </div>
       </div>
@@ -418,19 +428,31 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
               <span>Querying AssetNFT smart contract state...</span>
             </div>
           ) : (
-            'No digital defence assets found matching the query criteria.'
+            'No assets found matching the query criteria.'
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white divide-y divide-slate-200">
           {filteredAssets.map((asset) => (
             <div
               key={asset.tokenId}
-              className="bg-white border border-slate-200 hover:border-slate-300 rounded-lg p-4 flex flex-col justify-between shadow-xs hover:shadow-sm transition-all"
+              className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-slate-50 transition-colors"
             >
+              <div className="flex min-w-0 flex-1 items-center gap-4">
+                <span className="shrink-0 rounded-md bg-blue-50 px-2 py-1 font-mono text-xs font-bold text-[#004B87]">#{asset.tokenId}</span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-900">{asset.assetName}</p>
+                  <p className="mt-1 text-xs text-slate-500">{asset.assetType} · {asset.status} · {new Date(asset.createdAt).toLocaleDateString()}</p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2 text-xs">
+                <button onClick={() => handleInspect(asset)} className="abhedya-btn-secondary px-3 py-1.5">Details</button>
+                {effectiveRole === 'ADMIN' && <button onClick={() => { setSelectedAssetForAlloc(asset); setNewCustodian(''); setAllocRemarks(''); }} className="abhedya-btn-secondary px-3 py-1.5">Allocate</button>}
+                {(effectiveRole === 'AUDITOR' || effectiveRole === 'ADMIN') && <button onClick={() => { setSelectedAssetForAudit(asset); setAuditRemarks(''); }} className="abhedya-btn-secondary px-3 py-1.5">Audit</button>}
+              </div>
               <div>
                 {/* Header Tag Bar */}
-                <div className="flex items-center justify-between mb-2">
+                <div className="hidden flex items-center justify-between mb-2">
                   <div className="flex items-center space-x-1.5">
                     <span className="text-xs font-bold text-[#004B87] bg-blue-50 border border-blue-200 px-2 py-0.5 rounded font-mono">
                       NFT #{asset.tokenId}
@@ -441,9 +463,9 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
                   </div>
                   <span
                     className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
-                      asset.classificationLevel === 'TOP_SECRET'
+                      asset.classificationLevel === 'RESTRICTED'
                         ? 'bg-rose-50 text-rose-700 border-rose-200'
-                        : asset.classificationLevel === 'SECRET'
+                        : asset.classificationLevel === 'CONFIDENTIAL'
                         ? 'bg-amber-50 text-amber-800 border-amber-200'
                         : 'bg-slate-100 text-slate-700 border-slate-200'
                     }`}
@@ -452,19 +474,19 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
                   </span>
                 </div>
 
-                <h3 className="font-bold text-slate-900 text-sm mt-1">{asset.assetName}</h3>
-                <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                <h3 className="hidden font-bold text-slate-900 text-sm mt-1">{asset.assetName}</h3>
+                <p className="hidden text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
                   {asset.description}
                 </p>
 
                 {/* Field Details */}
-                <div className="mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs">
+                <div className="hidden mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs">
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase font-semibold block">
                       Owner / Custodian:
                     </span>
                     <div className="flex items-center space-x-1.5 font-mono text-[11px] text-slate-700">
-                      <span className="truncate max-w-[200px]">{asset.custodian}</span>
+                  <span className="truncate max-w-[200px]">{asset.custodian}</span>
                       <button
                         onClick={() => copyToClipboard(asset.custodian)}
                         className="text-slate-400 hover:text-slate-700"
@@ -514,7 +536,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
               </div>
 
               {/* Action Buttons: VIEW | ALLOCATE / TRANSFER | AUDIT | VERIFY */}
-              <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="hidden mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center space-x-1.5">
                   <button
                     onClick={() => handleInspect(asset)}
@@ -524,18 +546,10 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
                     <span>Dossier</span>
                   </button>
 
-                  {role !== 'USER' && <button
-                    onClick={() => onNavigate('verify')}
-                    className="px-2.5 py-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded font-medium flex items-center space-x-1 transition-colors"
-                    title="Verify on Blockchain"
-                  >
-                    <CheckCircle className="w-3 h-3 text-emerald-600" />
-                    <span>Verify</span>
-                  </button>}
                 </div>
 
                 <div className="flex items-center space-x-1.5">
-                  {role === 'ADMIN' && (
+                  {effectiveRole === 'ADMIN' && (
                     <button
                       onClick={() => {
                         setSelectedAssetForAlloc(asset);
@@ -548,7 +562,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
                     </button>
                   )}
 
-                  {(role === 'AUDITOR' || role === 'ADMIN') && (
+                  {(effectiveRole === 'AUDITOR' || effectiveRole === 'ADMIN') && (
                     <button
                       onClick={() => {
                         setSelectedAssetForAudit(asset);
@@ -574,7 +588,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
               <div className="flex items-center space-x-2">
                 <Boxes className="w-5 h-5 text-[#004B87]" />
                 <h3 className="text-base font-bold text-slate-900">
-                  Ingest & Mint Digital Asset (ERC-721)
+                  Create Asset
                 </h3>
               </div>
               <button
@@ -594,12 +608,12 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
 
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">
-                  Asset Title / Military Designation *
+                  Asset name *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. BFSR-SR Battle Field Surveillance Radar"
+                  placeholder="e.g. Company laptop, software license, or lease document"
                   value={mintName}
                   onChange={(e) => setMintName(e.target.value)}
                   className="abhedya-input"
@@ -609,54 +623,54 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">
-                    Asset Category *
+                    Asset category *
                   </label>
                   <select
                     value={mintType}
                     onChange={(e) => setMintType(e.target.value as AssetType)}
                     className="abhedya-input"
                   >
-                    <option value="TACTICAL_HARDWARE">Tactical Hardware</option>
-                    <option value="CRYPTO_KEYPAIR">Crypto Keypair</option>
-                    <option value="DEFENCE_DOCUMENT">Defence Document</option>
-                    <option value="COMMUNICATION_CODE">Communication Code</option>
-                    <option value="SURVEILLANCE_SYSTEM">Surveillance System</option>
-                    <option value="RADAR_SYSTEM">Radar System</option>
-                    <option value="DRONE_FIRMWARE">Drone Firmware</option>
+                    <option value="EQUIPMENT">Equipment</option>
+                    <option value="SOFTWARE">Software</option>
+                    <option value="DOCUMENT">Document</option>
+                    <option value="LICENSE">License</option>
+                    <option value="INVENTORY">Inventory</option>
+                    <option value="PROPERTY">Property</option>
+                    <option value="OTHER">Other</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">
-                    Security Classification *
+                    Visibility *
                   </label>
                   <select
                     value={mintClassification}
                     onChange={(e) => setMintClassification(e.target.value as ClassificationLevel)}
                     className="abhedya-input"
                   >
-                    <option value="RESTRICTED">RESTRICTED</option>
-                    <option value="CONFIDENTIAL">CONFIDENTIAL</option>
-                    <option value="SECRET">SECRET</option>
-                    <option value="TOP_SECRET">TOP_SECRET</option>
+                    <option value="PUBLIC">Public</option>
+                    <option value="INTERNAL">Internal</option>
+                    <option value="CONFIDENTIAL">Confidential</option>
+                    <option value="RESTRICTED">Restricted</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">
-                  Initial Custodian Wallet (ERC-721 Recipient) *
+                  Initial owner / assignee DID *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="0x..."
-                  value={mintCustodian}
-                  onChange={(e) => setMintCustodian(e.target.value)}
+                  placeholder="did:abhedyax:0x..."
+                  value={mintCustodianDid}
+                  onChange={(e) => setMintCustodianDid(e.target.value)}
                   className="abhedya-input font-mono"
                 />
                 {identities.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap gap-1">
+                  <div className="hidden mt-1.5 flex flex-wrap gap-1">
                     <span className="text-[10px] text-slate-500 self-center">Personnel:</span>
                 {identities.filter((id) => Boolean(id.wallet)).slice(0, 3).map((id) => (
                       <button
@@ -674,11 +688,10 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
 
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">
-                  Hardware Serial / Dossier Code *
+                  Reference code (optional)
                 </label>
                 <input
                   type="text"
-                  required
                   value={mintSerial}
                   onChange={(e) => setMintSerial(e.target.value)}
                   className="abhedya-input font-mono"
@@ -687,7 +700,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
 
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">
-                  Technical Specifications & Dossier Payload
+                  Additional details (optional)
                 </label>
                 <textarea
                   rows={3}
@@ -699,7 +712,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
 
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">
-                  Operational Description
+                  Description (optional)
                 </label>
                 <textarea
                   rows={2}
@@ -735,7 +748,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
                 </button>
                 <button
                   type="submit"
-                  disabled={isMinting || !mintName || !mintCustodian}
+                  disabled={isMinting || !mintName || !mintCustodianDid}
                   className="abhedya-btn-primary text-xs flex items-center space-x-1.5"
                 >
                   <PlusCircle className="w-4 h-4" />
@@ -755,24 +768,24 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
               Reallocate Asset Custody (#{selectedAssetForAlloc.tokenId})
             </h3>
             <p className="text-xs text-slate-500 mb-4">
-              Transfer cryptographic custody of <strong>{selectedAssetForAlloc.assetName}</strong> to another verified personnel identity.
+              Transfer ownership of <strong>{selectedAssetForAlloc.assetName}</strong> to another approved account.
             </p>
 
             <form onSubmit={handleAllocate} className="space-y-4 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  New Custodian (Wallet Address) *
+                  New owner / assignee DID *
                 </label>
                 <input
                   type="text"
-                  placeholder="0x..."
-                  value={newCustodian}
-                  onChange={(e) => setNewCustodian(e.target.value)}
+                  placeholder="did:abhedyax:0x..."
+                  value={newCustodianDid}
+                  onChange={(e) => setNewCustodianDid(e.target.value)}
                   required
                   className="abhedya-input font-mono"
                 />
                 {identities.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap gap-1">
+                  <div className="hidden mt-1.5 flex flex-wrap gap-1">
                     <span className="text-[10px] text-slate-500 self-center">Personnel:</span>
                 {identities.filter((id) => Boolean(id.wallet)).slice(0, 3).map((id) => (
                       <button
@@ -796,7 +809,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
                   rows={3}
                   value={allocRemarks}
                   onChange={(e) => setAllocRemarks(e.target.value)}
-                  placeholder="e.g. Reassigned to Radar Operations Unit for scheduled technical deployment."
+                  placeholder="e.g. Assigned to the Finance team for the next quarter."
                   className="abhedya-input"
                 />
               </div>
@@ -811,7 +824,7 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
                 </button>
                 <button
                   type="submit"
-                  disabled={isAllocating || !newCustodian}
+                  disabled={isAllocating || !newCustodianDid}
                   className="abhedya-btn-primary text-xs flex items-center space-x-1.5"
                 >
                   {isAllocating ? (
@@ -905,15 +918,15 @@ export const AssetManagementPage: React.FC<AssetManagementProps> = ({ onNavigate
             <div className="mt-4 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-md border border-slate-200">
                 <div>
-                  <span className="text-slate-500 block text-[10px] uppercase font-semibold">NFT Token ID</span>
-                  <span className="font-bold text-[#004B87] font-mono">#{inspectAsset.tokenId} (ERC-721)</span>
+                  <span className="text-slate-500 block text-[10px] uppercase font-semibold">Asset token ID</span>
+                  <span className="font-bold text-[#004B87] font-mono">#{inspectAsset.tokenId}</span>
                 </div>
                 <div>
                   <span className="text-slate-500 block text-[10px] uppercase font-semibold">Classification</span>
                   <span className="font-bold text-amber-800">{inspectAsset.classificationLevel}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[10px] uppercase font-semibold">Blockchain Custodian</span>
+                  <span className="text-slate-500 block text-[10px] uppercase font-semibold">Blockchain owner</span>
                   <span className="text-slate-800 truncate block font-mono">{inspectAsset.custodian}</span>
                 </div>
                 <div>

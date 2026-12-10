@@ -1,13 +1,14 @@
 {
   "name": "AbhedyaX-backend",
   "version": "1.0.0",
-  "description": "AbhedyaX Backend API & IPFS Gateway for Bharat Electronics Limited (SIH26125)",
+  "description": "AbhedyaX backend API for general identity and asset management",
   "type": "module",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "auth:seed": "node seed-auth.js"
+    "auth:seed": "node seed-auth.js",
+    "auth:sync-onchain": "node sync-users-onchain.js"
   },
   "dependencies": {
     "axios": "^1.7.9",

@@ -27,12 +27,12 @@ export const MintAssetPage: React.FC<MintAssetPageProps> = ({ onNavigate }) => {
 
   const [identities, setIdentities] = useState<Identity[]>([]);
   const [assetName, setAssetName] = useState('');
-  const [assetType, setAssetType] = useState<AssetType>('TACTICAL_HARDWARE');
-  const [classificationLevel, setClassificationLevel] = useState<ClassificationLevel>('SECRET');
+  const [assetType, setAssetType] = useState<AssetType>('EQUIPMENT');
+  const [classificationLevel, setClassificationLevel] = useState<ClassificationLevel>('INTERNAL');
   const [description, setDescription] = useState('');
-  const [serialNumber, setSerialNumber] = useState('AbhedyaX-HW-2026-');
+  const [serialNumber, setSerialNumber] = useState('');
   const [custodianAddress, setCustodianAddress] = useState('');
-  const [specs, setSpecs] = useState('Frequency: 8.5-10.5 GHz\nEncryption: 256-bit AES Cryptographic Core\nInterface: MIL-STD-1553B');
+  const [specs, setSpecs] = useState('');
 
   // Step Progress State
   const [currentStep, setCurrentStep] = useState<0 | 1 | 2 | 3 | 4>(0);

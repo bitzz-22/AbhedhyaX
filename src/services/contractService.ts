@@ -235,6 +235,13 @@ export const contractService = {
     return { receipt, txHash: receipt.hash };
   },
 
+  updateAssetMetadata: async (tokenId: number, assetName: string, assetType: string, description: string, metadataCID: string, classificationLevel: string, signer: ethers.Signer) => {
+    const contract = new Contract(CONTRACT_ADDRESSES.assetNFT, ['function updateAssetMetadata(uint256,string,string,string,string,string)'], signer);
+    const tx = await contract.updateAssetMetadata(tokenId, assetName, assetType, description, metadataCID, classificationLevel);
+    const receipt = await tx.wait();
+    return { receipt, txHash: receipt.hash };
+  },
+
   // Audit / attest asset
   auditAsset: async (tokenId: number, passed: boolean, notes: string, signer: ethers.Signer) => {
     const contract = getContract('AssetNFT', signer);

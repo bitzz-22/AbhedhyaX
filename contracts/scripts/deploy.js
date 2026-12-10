@@ -68,15 +68,15 @@ async function main() {
   console.log(`✓ AbhedyaXAuditLogger deployed at: ${auditLoggerAddress}`);
 
   // ==========================================
-  // SEED INITIAL DEFENCE DATA (IF LOCAL/DEV)
+  // SEED INITIAL SAMPLE DATA (IF LOCAL/DEV)
   // ==========================================
-  console.log("\n--- Seeding Initial Verified Defence Identities & Roles ---");
+  console.log("\n--- Seeding Initial Sample Identities & Roles ---");
 
   // Register Admin Identity
   const adminTx = await identityRegistry.registerIdentity(
     deployer.address,
     "Col. Rajesh Sharma (Director General)",
-    "Strategic Electronic Defense - BEL HQ",
+    "Operations & Administration",
     "0x98f82736184519bc16518175e182937501726514930182740192837461928374",
     ADMIN_ROLE
   );
@@ -103,7 +103,7 @@ async function main() {
     // Register User
     const usrTx = await identityRegistry.registerIdentity(
       user.address,
-      "Sub-Lt. Arjun Nair (Field Tactical Officer)",
+      "Operations Coordinator",
       "Naval Operations & Electronic Warfare - BEL",
       "0x56c8374619283746192837461928374619283746192837461928374619283746",
       USER_ROLE
@@ -112,34 +112,34 @@ async function main() {
     console.log(`✓ User identity & role assigned to ${user.address}`);
   }
 
-  // Mint Initial Verifiable Defense Assets
-  console.log("\n--- Minting Initial Defence Asset NFTs ---");
+  // Mint Initial Sample Assets
+  console.log("\n--- Minting Initial Sample Asset NFTs ---");
   const assetManager = deployer;
   
-  // Mint Asset 1: Radar Transceiver
+  // Mint Asset 1: Office Equipment
   const mintTx1 = await assetNFT.connect(deployer).mintAsset(
-    "BEL-TRX-900 Radar Transceiver Module",
-    "TACTICAL_HARDWARE",
-    "High-frequency phased array cryptographic radar transceiver with anti-jamming module.",
+    "Operations Laptop",
+    "EQUIPMENT",
+    "Company-managed laptop used for daily operations.",
     "QmDX9a8f27cb4841961e6191c95b42cf431a49479b4a1f",
-    "SECRET",
+    "INTERNAL",
     assetManager.address
   );
   await mintTx1.wait();
-  console.log(`✓ Minted Asset #1 (Radar Transceiver) to ${assetManager.address}`);
+  console.log(`✓ Minted Asset #1 (Operations Laptop) to ${assetManager.address}`);
 
-  // Mint Asset 2: Tactical C4I Keypair
+  // Mint Asset 2: Software License
   if (user) {
     const mintTx2 = await assetNFT.connect(deployer).mintAsset(
-      "BEL Tactical C4I Secure Keypair v4.2",
+      "Project Management Software License",
       "CRYPTO_KEYPAIR",
       "Asymmetric elliptical curve keypair for battlefield situational awareness communication.",
       "QmDX1b7c39de5842062f7202d06c53df542b50580c5b2a",
-      "TOP_SECRET",
+      "CONFIDENTIAL",
       user.address
     );
     await mintTx2.wait();
-    console.log(`✓ Minted Asset #2 (C4I Keypair) allocated to ${user.address}`);
+  console.log(`✓ Minted Asset #2 (Software License) allocated to ${user.address}`);
   }
 
   // Record initial audit event

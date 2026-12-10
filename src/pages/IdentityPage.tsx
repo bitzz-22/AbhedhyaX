@@ -23,6 +23,8 @@ import { ethers } from 'ethers';
 export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole }) => {
   const { account, role, identity: currentIdentity, signer, provider, isConnected, refreshState } = useWeb3();
   const effectiveRole = dashboardRole || role;
+  const [databaseIdentity, setDatabaseIdentity] = useState<Identity | null>(null);
+  const displayedIdentity = databaseIdentity || currentIdentity;
 
   const [identities, setIdentities] = useState<Identity[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -46,6 +48,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
   const [accountStatus, setAccountStatus] = useState<'ALL' | 'PENDING_DID' | 'ACTIVE'>('ALL');
   const [showPendingAccounts, setShowPendingAccounts] = useState(false);
   const [provisioningUser, setProvisioningUser] = useState<string | null>(null);
+  const [emailToast, setEmailToast] = useState<string | null>(null);
 
   const loadPendingUsers = async () => {
     const token = window.localStorage.getItem('abhedyax.sessionToken');
@@ -56,7 +59,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
   const provisionPendingUser = async (username: string) => {
     const token = window.localStorage.getItem('abhedyax.sessionToken');
     if (!token) return;
-    try { setProvisioningUser(username); await api.provisionUser(token, username); await loadPendingUsers(); } catch (err: any) { alert(err.message || 'Identity provisioning failed'); } finally { setProvisioningUser(null); }
+    try { setProvisioningUser(username); const result = await api.provisionUser(token, username); await loadPendingUsers(); const account = result.account || {}; const email = result.email || account.email || accountUsers.find((user) => user.username === username)?.email || 'the user'; setEmailToast(`Email sent to ${email}`); window.setTimeout(() => setEmailToast(null), 5000); } catch (err: any) { alert(err.message || 'Identity provisioning failed'); } finally { setProvisioningUser(null); }
   };
 
   const loadIdentities = async () => {
@@ -64,6 +67,33 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
       setIsLoading(true);
       let accounts: any[] = [];
       const token = window.localStorage.getItem('abhedyax.sessionToken');
+      // The authenticated SQLite session is authoritative for a user's own
+      // identity. Never use the currently connected MetaMask account here.
+      if (token) {
+        try {
+          const session = await api.getCurrentSession(token);
+          const wallet = session.walletAddress || '';
+          const dbIdentity = {
+            did: wallet ? `did:abhedyax:${wallet.toLowerCase()}` : 'DID pending administrator provisioning',
+            wallet: wallet || `account:${session.username}`,
+            fullName: session.displayName || session.username,
+            department: 'AbhedyaX Security Systems',
+            offchainHash: session.integrityHash || 'Integrity hash pending on-chain registration',
+            role: session.role,
+            isVerified: session.identityStatus === 'ACTIVE',
+            isActive: session.identityStatus === 'ACTIVE',
+            registeredAt: Date.now(),
+            updatedAt: Date.now(),
+            accountUsername: session.username,
+            identityStatus: session.identityStatus,
+          } as Identity;
+          setDatabaseIdentity(dbIdentity);
+          if (effectiveRole === 'USER') {
+            setIdentities([dbIdentity]);
+            return;
+          }
+        } catch (err) { console.warn('Failed to load authenticated SQLite identity:', err); }
+      }
       if (effectiveRole === 'ADMIN' && token) {
         try { accounts = (await api.getUsers(token)).users || []; setAccountUsers(accounts); } catch (err) { console.warn('Failed to load account users:', err); }
       }
@@ -74,7 +104,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
         wallet: user.wallet_address || `account:${user.username}`,
         fullName: user.display_name,
         department: 'Pending identity provisioning',
-        offchainHash: 'Not available',
+        offchainHash: user.integrity_hash || 'Integrity hash pending on-chain registration',
         role: user.role,
         isVerified: false,
         isActive: true,
@@ -86,7 +116,11 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
       const combined = [...data, ...accountRows];
       // The user workspace is scoped to the signed-in person's own identity.
       const sessionWallet = getStoredSession()?.walletAddress || '';
-      const ownWallet = (account || currentIdentity?.wallet || sessionWallet).toLowerCase();
+      // A user session is authoritative. Never fall back to the currently
+      // connected wallet, which may belong to the administrator account.
+      const ownWallet = (effectiveRole === 'USER'
+        ? sessionWallet
+        : account || currentIdentity?.wallet || sessionWallet).toLowerCase();
       setIdentities(effectiveRole === 'USER'
         ? (ownWallet ? combined.filter((item) => item.wallet.toLowerCase() === ownWallet) : [])
         : effectiveRole === 'ADMIN' ? combined : []);
@@ -181,7 +215,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
   };
 
   const handleToggleStatus = async (userAddress: string, currentStatus: boolean) => {
-    if (!signer || role !== 'ADMIN') {
+    if (!signer || effectiveRole !== 'ADMIN') {
       alert('Only ADMIN can suspend or reactivate identities.');
       return;
     }
@@ -211,7 +245,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
   };
 
   const handleAttestIdentity = async (userAddress: string) => {
-    if (!signer || (role !== 'AUDITOR' && role !== 'ADMIN')) {
+    if (!signer || (effectiveRole !== 'AUDITOR' && effectiveRole !== 'ADMIN')) {
       alert('Only AUDITOR or ADMIN can attest cryptographic identity credentials.');
       return;
     }
@@ -258,6 +292,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
 
   return (
     <div className="space-y-8 py-4">
+      {emailToast && <div className="fixed right-6 top-6 z-[60] rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-semibold text-emerald-800 shadow-xl">{emailToast}</div>}
       
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -274,7 +309,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
         </div>
 
         {effectiveRole === 'ADMIN' && <div className="flex justify-end"><button onClick={() => setShowPendingAccounts(true)} className="abhedya-btn-secondary text-xs">Pending accounts ({accountUsers.filter((user) => user.identity_status !== 'ACTIVE').length})</button></div>}
-        {showPendingAccounts && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-6"><div className="max-h-[80vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-lg font-bold text-slate-900">Account and identity provisioning</h3><p className="mt-1 text-xs text-slate-500">Pending accounts remain blocked until an administrator creates their DID.</p></div><button onClick={() => setShowPendingAccounts(false)} className="text-2xl text-slate-400">×</button></div><div className="mb-4 grid gap-3 md:grid-cols-[1fr_180px]"><input value={accountSearch} onChange={(e) => setAccountSearch(e.target.value)} placeholder="Search name or username" className="abhedya-input" /><select value={accountStatus} onChange={(e) => setAccountStatus(e.target.value as typeof accountStatus)} className="abhedya-input"><option value="ALL">All statuses</option><option value="PENDING_DID">Pending review</option><option value="ACTIVE">Provisioned</option></select></div><div className="space-y-3">{accountUsers.filter((user) => { const query = accountSearch.toLowerCase(); return (!query || user.username.toLowerCase().includes(query) || user.display_name.toLowerCase().includes(query)) && (accountStatus === 'ALL' || user.identity_status === accountStatus); }).map((user) => <div key={user.username} className="flex items-center justify-between rounded-xl border border-slate-200 p-4"><div><p className="text-sm font-bold text-slate-900">{user.display_name} <span className="font-normal text-slate-400">@{user.username}</span></p><p className="mt-1 text-xs text-slate-500">{user.role} · {user.identity_status === 'ACTIVE' ? 'Provisioned' : 'Pending review'}</p></div>{user.identity_status !== 'ACTIVE' && <button onClick={async () => { await provisionPendingUser(user.username); }} disabled={provisioningUser === user.username} className="abhedya-btn-primary text-xs">{provisioningUser === user.username ? 'Provisioning…' : 'Create DID'}</button>}</div>)}</div><div className="mt-6 flex justify-end"><button onClick={() => setShowPendingAccounts(false)} className="abhedya-btn-secondary text-xs">Close</button></div></div></div>}
+        {showPendingAccounts && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-6"><div className="max-h-[80vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-lg font-bold text-slate-900">Account and identity provisioning</h3><p className="mt-1 text-xs text-slate-500">Pending accounts remain blocked until an administrator creates their DID.</p></div><button onClick={() => setShowPendingAccounts(false)} className="text-2xl text-slate-400">×</button></div><div className="mb-4 grid gap-3 md:grid-cols-[1fr_180px]"><input value={accountSearch} onChange={(e) => setAccountSearch(e.target.value)} placeholder="Search name or username" className="abhedya-input" /><select value={accountStatus} onChange={(e) => setAccountStatus(e.target.value as typeof accountStatus)} className="abhedya-input"><option value="ALL">All pending</option><option value="PENDING_DID">Pending review</option></select></div><div className="space-y-3">{accountUsers.filter((user) => { const query = accountSearch.toLowerCase(); return user.identity_status !== 'ACTIVE' && (!query || user.username.toLowerCase().includes(query) || user.display_name.toLowerCase().includes(query)) && (accountStatus === 'ALL' || user.identity_status === accountStatus); }).map((user) => <div key={user.username} className="flex items-center justify-between rounded-xl border border-slate-200 p-4"><div><p className="text-sm font-bold text-slate-900">{user.display_name} <span className="font-normal text-slate-400">@{user.username}</span></p><p className="mt-1 text-xs text-slate-500">{user.role} · Pending review · {user.email}</p></div><button onClick={async () => { await provisionPendingUser(user.username); }} disabled={provisioningUser === user.username} className="abhedya-btn-primary text-xs">{provisioningUser === user.username ? 'Provisioning…' : 'Create DID'}</button></div>)}</div><div className="mt-6 flex justify-end"><button onClick={() => setShowPendingAccounts(false)} className="abhedya-btn-secondary text-xs">Close</button></div></div></div>}
         {/*{role !== 'USER' && <button
           onClick={loadIdentities}
           disabled={isLoading}
@@ -286,35 +321,35 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
       </div>
 
       {/* User's Own Identity Card (if registered) */}
-      {currentIdentity && (
+      {displayedIdentity && (
         <div className="abhedya-card p-5 border-blue-200 bg-blue-50/20">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start space-x-3">
               <div className="w-10 h-10 rounded-full bg-blue-900 flex items-center justify-center text-white font-bold text-sm">
-                {currentIdentity.fullName.charAt(0)}
+                {displayedIdentity.fullName.charAt(0)}
               </div>
               <div>
                 <div className="flex items-center space-x-2">
-                  <span className="font-bold text-slate-900 text-sm">{currentIdentity.fullName}</span>
+                  <span className="font-bold text-slate-900 text-sm">{displayedIdentity.fullName}</span>
                   <span className="px-2 py-0.5 text-[10px] font-semibold bg-blue-100 text-blue-800 rounded">
-                    {currentIdentity.role}
+                    {displayedIdentity.role}
                   </span>
-                  {currentIdentity.isVerified && (
+                  {displayedIdentity.isVerified && (
                     <span className="flex items-center space-x-1 text-[10px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                       <CheckCircle className="w-3 h-3 text-emerald-600" />
                       <span>Verified</span>
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-600 mt-0.5">{currentIdentity.department}</p>
+                <p className="text-xs text-slate-600 mt-0.5">{displayedIdentity.department}</p>
                 <div className="flex items-center space-x-2 mt-1 text-xs font-mono text-slate-500">
-                  <span className="truncate max-w-[280px]">{currentIdentity.did}</span>
+                  <span className="truncate max-w-[280px]">{displayedIdentity.did}</span>
                   <button
-                    onClick={() => copyToClipboard(currentIdentity.did)}
+                    onClick={() => copyToClipboard(displayedIdentity.did)}
                     className="hover:text-slate-800"
                     title="Copy DID"
                   >
-                    {copiedText === currentIdentity.did ? (
+                    {copiedText === displayedIdentity.did ? (
                       <Check className="w-3.5 h-3.5 text-emerald-600" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
@@ -325,7 +360,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
             </div>
 
             <button
-              onClick={() => setSelectedIdentity(currentIdentity)}
+              onClick={() => setSelectedIdentity(displayedIdentity)}
               className="abhedya-btn-secondary text-xs flex items-center space-x-1.5 self-start sm:self-center"
             >
               <FileText className="w-3.5 h-3.5 text-blue-700" />
@@ -336,7 +371,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
       )}
 
       {/* Admin Registration Form */}
-      {role === 'ADMIN' ? (
+      {effectiveRole === 'ADMIN' ? (
         <div className="abhedya-card p-6 border-slate-200">
           <div className="flex items-center space-x-2 mb-4">
             <UserPlus className="w-4 h-4 text-blue-700" />
@@ -447,19 +482,19 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
           </form>
         </div>
       ) : (
-        <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-600 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
+        <div className="hidden p-3.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-600 items-center justify-between">
+          {/*<div className="flex items-center space-x-2">
             <Shield className="w-4 h-4 text-slate-500" />
             <span>
               Identity registration is restricted to the <strong>ADMIN</strong> role. Connect an Admin wallet to register new personnel.
             </span>
-          </div>
-          <span className="font-semibold text-slate-500 uppercase text-[10px]">Read-Only Mode</span>
+          </div>*/}
+          {/*<span className="font-semibold text-slate-500 uppercase text-[10px]">Read-Only Mode</span>*/}
         </div>
       )}
 
       {/* Directory of Registered Identities */}
-      {role !== 'USER' && <div className="abhedya-card border-slate-200 overflow-hidden">
+      {effectiveRole !== 'USER' && <div className="abhedya-card border-slate-200 overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -569,7 +604,7 @@ export const IdentityPage: React.FC<{ dashboardRole?: Role }> = ({ dashboardRole
                         DID Doc
                       </button>}
 
-                      {role === 'ADMIN' && (
+                      {effectiveRole === 'ADMIN' && (
                         <button
                           onClick={() => handleToggleStatus(item.wallet, item.isActive)}
                           disabled={isSubmitting}

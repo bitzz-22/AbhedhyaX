@@ -16,8 +16,8 @@ export const api = {
     if (!res.ok) throw new Error(data.error || 'Login failed');
     return data;
   },
-  register: async (username: string, password: string, displayName: string) => {
-    const res = await fetch(`${API_BASE}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, displayName }) });
+  register: async (username: string, password: string, displayName: string, email: string) => {
+    const res = await fetch(`${API_BASE}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, displayName, email }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Registration failed');
     return data;
